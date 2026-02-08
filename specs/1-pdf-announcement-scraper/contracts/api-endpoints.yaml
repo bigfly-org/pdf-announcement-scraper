@@ -1,0 +1,519 @@
+openapi: 3.0.3
+info:
+  title: PDF公告数据采集与展示系统 API
+  description: |
+    提供股票PDF公告查询、导出功能的 RESTful API。
+    
+    **核心功能**:
+    - 查询指定股票代码和时间范围的公告
+    - 支持多种数据源类型（再融资、上市公司公告）
+    - 导出查询结果为 CSV/Excel 格式
+    - 健康检查和数据源列表查询
+    
+    **技术栈**: FastAPI + Python 3.11+
+  version: 1.0.0
+  contact:
+    name: API 支持
+    email: support@example.com
+
+servers:
+  - url: http://localhost:8000
+    description: 本地开发环境
+  - url: https://api.example.com
+    description: 生产环境（示例）
+
+tags:
+  - name: announcements
+    description: 公告查询相关接口
+  - name: export
+    description: 数据导出相关接口
+  - name: system
+    description: 系统管理接口
+
+paths:
+  /api/v1/announcements/query:
+    post:
+      tags:
+        - announcements
+      summary: 查询股票公告
+      description: |
+        根据股票代码、日期范围和数据源类型查询PDF公告。
+        
+        **限制**:
+        - 最多支持10个股票代码
+        - 日期范围不超过5年
+        - 请求间隔建议 > 1秒（避免频繁请求）
+      operationId: queryAnnouncements
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QueryRequest'
+            examples:
+              single_stock:
+                summary: 查询单个股票
+                value:
+                  stock_codes: ["000001"]
+                  start_date: "2024-01-01"
+                  end_date: "2024-12-31"
+                  source_type: "refinancing"
+              multiple_stocks:
+                summary: 批量查询多个股票
+                value:
+                  stock_codes: ["000001", "600000", "000002"]
+                  start_date: "2024-06-01"
+                  end_date: "2024-06-30"
+                  source_type: "listing"
+      responses:
+        '200':
+          description: 查询成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QueryResult'
+              examples:
+                success:
+                  summary: 查询成功（有数据）
+                  value:
+                    announcements:
+                      - id: "refinancing_20240115_000001_001"
+                        title: "平安银行关于重大资产重组的公告"
+                        stock_code: "000001"
+                        stock_name: "平安银行"
+                        publish_date: "2024-01-15"
+                        announcement_type: "reorganization"
+                        pdf_url: "http://static.cninfo.com.cn/finalpage/xxx.pdf"
+                        source_type: "refinancing"
+                        fetch_time: "2026-02-08T14:30:00Z"
+                    total_count: 1
+                    query_params:
+                      stock_codes: ["000001"]
+                      start_date: "2024-01-01"
+                      end_date: "2024-12-31"
+                      source_type: "refinancing"
+                    status: "success"
+                    query_time_ms: 3456
+                    timestamp: "2026-02-08T14:35:00Z"
+                no_data:
+                  summary: 查询成功（无数据）
+                  value:
+                    announcements: []
+                    total_count: 0
+                    query_params:
+                      stock_codes: ["999999"]
+                      start_date: "2024-01-01"
+                      end_date: "2024-12-31"
+                      source_type: "listing"
+                    status: "no_data"
+                    query_time_ms: 1234
+                    timestamp: "2026-02-08T14:40:00Z"
+        '400':
+          description: 请求参数错误
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                code: 400
+                message: "请求参数错误"
+                detail: "股票代码格式无效: 00001（必须为6位数字）"
+        '503':
+          description: 数据源服务不可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                code: 503
+                message: "数据源服务暂时不可用"
+                detail: "巨潮资讯API连接超时，请稍后重试"
+
+  /api/v1/announcements/export:
+    post:
+      tags:
+        - export
+      summary: 导出查询结果
+      description: |
+        将查询结果导出为文件（CSV/Excel）。
+        
+        **前置条件**: 必须先调用 `/query` 接口获取数据
+      operationId: exportAnnouncements
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExportRequest'
+            examples:
+              csv_export:
+                summary: 导出为CSV
+                value:
+                  query_result_id: "query_20260208_143000_000001"
+                  format: "csv"
+                  filename: "公告查询结果_000001_20240101至20241231"
+              excel_export:
+                summary: 导出为Excel
+                value:
+                  query_result_id: "query_20260208_143000_000001"
+                  format: "excel"
+      responses:
+        '200':
+          description: 导出成功，返回文件流
+          content:
+            text/csv:
+              schema:
+                type: string
+                format: binary
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+          headers:
+            Content-Disposition:
+              schema:
+                type: string
+                example: "attachment; filename=\"公告查询结果_000001_20240101至20241231.csv\""
+        '400':
+          description: 导出参数错误
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                code: 400
+                message: "导出参数错误"
+                detail: "不支持的导出格式: pdf"
+        '404':
+          description: 查询结果不存在
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                code: 404
+                message: "查询结果不存在"
+                detail: "未找到ID为 query_20260208_143000_000001 的查询结果"
+
+  /api/v1/sources:
+    get:
+      tags:
+        - system
+      summary: 获取可用数据源列表
+      description: |
+        返回系统支持的所有数据源配置信息（不含敏感字段如 API Key）。
+        
+        前端用此接口动态生成数据源选择器。
+      operationId: listDataSources
+      responses:
+        '200':
+          description: 成功返回数据源列表
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sources:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/DataSourceInfo'
+              example:
+                sources:
+                  - id: "refinancing"
+                    name: "再融资/重大资产重组/转板PDF公告"
+                    enabled: true
+                  - id: "listing"
+                    name: "深沪北上市公司PDF公告"
+                    enabled: true
+
+  /api/v1/health:
+    get:
+      tags:
+        - system
+      summary: 健康检查
+      description: |
+        检查 API 服务和依赖的外部服务（如巨潮资讯API）的健康状态。
+        
+        **用途**:
+        - 监控系统（Prometheus/Grafana）
+        - 负载均衡器健康检查
+        - 调试时快速验证服务可用性
+      operationId: healthCheck
+      responses:
+        '200':
+          description: 服务健康
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    enum: [healthy, degraded]
+                  version:
+                    type: string
+                  dependencies:
+                    type: object
+                    additionalProperties:
+                      type: string
+              example:
+                status: "healthy"
+                version: "1.0.0"
+                dependencies:
+                  cninfo_api: "reachable"
+                  file_cache: "writable"
+        '503':
+          description: 服务不健康
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    enum: [unhealthy]
+                  error:
+                    type: string
+              example:
+                status: "unhealthy"
+                error: "无法连接到巨潮资讯API"
+
+components:
+  schemas:
+    QueryRequest:
+      type: object
+      required:
+        - stock_codes
+        - start_date
+        - end_date
+        - source_type
+      properties:
+        stock_codes:
+          type: array
+          items:
+            type: string
+            pattern: '^\d{6}$'
+          minItems: 1
+          maxItems: 10
+          description: 股票代码列表（6位数字）
+          example: ["000001", "600000"]
+        start_date:
+          type: string
+          format: date
+          pattern: '^\d{4}-\d{2}-\d{2}$'
+          description: 查询开始日期（YYYY-MM-DD）
+          example: "2024-01-01"
+        end_date:
+          type: string
+          format: date
+          pattern: '^\d{4}-\d{2}-\d{2}$'
+          description: 查询结束日期（YYYY-MM-DD）
+          example: "2024-12-31"
+        source_type:
+          type: string
+          enum: [refinancing, listing]
+          description: 数据源类型
+          example: "refinancing"
+        page:
+          type: integer
+          minimum: 1
+          default: 1
+          description: 页码（预留字段）
+        page_size:
+          type: integer
+          minimum: 10
+          maximum: 100
+          default: 50
+          description: 每页数量（预留字段）
+
+    QueryResult:
+      type: object
+      required:
+        - announcements
+        - total_count
+        - query_params
+        - status
+        - query_time_ms
+        - timestamp
+      properties:
+        announcements:
+          type: array
+          items:
+            $ref: '#/components/schemas/Announcement'
+          description: 公告列表
+        total_count:
+          type: integer
+          minimum: 0
+          description: 总数量
+          example: 25
+        query_params:
+          $ref: '#/components/schemas/QueryRequest'
+        status:
+          type: string
+          enum: [success, partial_success, error, no_data]
+          description: 查询状态
+          example: "success"
+        error_message:
+          type: string
+          nullable: true
+          description: 错误信息（status=error时必填）
+          example: "数据源不可用"
+        query_time_ms:
+          type: integer
+          minimum: 0
+          description: 查询耗时（毫秒）
+          example: 3456
+        timestamp:
+          type: string
+          format: date-time
+          description: 结果生成时间（ISO 8601）
+          example: "2026-02-08T14:35:00Z"
+
+    Announcement:
+      type: object
+      required:
+        - id
+        - title
+        - stock_code
+        - publish_date
+        - announcement_type
+        - pdf_url
+        - source_type
+        - fetch_time
+      properties:
+        id:
+          type: string
+          description: 唯一标识符
+          example: "refinancing_20240115_000001_001"
+        title:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: 公告标题
+          example: "平安银行关于重大资产重组的公告"
+        stock_code:
+          type: string
+          pattern: '^\d{6}$'
+          description: 股票代码（6位数字）
+          example: "000001"
+        stock_name:
+          type: string
+          nullable: true
+          description: 股票名称
+          example: "平安银行"
+        publish_date:
+          type: string
+          format: date
+          pattern: '^\d{4}-\d{2}-\d{2}$'
+          description: 发布日期（YYYY-MM-DD）
+          example: "2024-01-15"
+        announcement_type:
+          type: string
+          enum:
+            - refinancing
+            - reorganization
+            - board_transfer
+            - general
+            - financial_report
+            - other
+          description: 公告类型
+          example: "reorganization"
+        pdf_url:
+          type: string
+          format: uri
+          pattern: '^https?://.*'
+          description: PDF文件下载链接
+          example: "http://static.cninfo.com.cn/finalpage/2024-01-15/xxx.pdf"
+        source_type:
+          type: string
+          enum: [refinancing, listing]
+          description: 数据源类型
+          example: "refinancing"
+        fetch_time:
+          type: string
+          format: date-time
+          description: 数据获取时间（ISO 8601）
+          example: "2026-02-08T14:30:00Z"
+        metadata:
+          type: object
+          nullable: true
+          additionalProperties: true
+          description: 扩展元数据
+          example:
+            market: "深市"
+            industry: "金融"
+
+    ExportRequest:
+      type: object
+      required:
+        - query_result_id
+        - format
+      properties:
+        query_result_id:
+          type: string
+          description: 查询结果ID（从查询响应获取）
+          example: "query_20260208_143000_000001"
+        format:
+          type: string
+          enum: [csv, excel, json]
+          default: csv
+          description: 导出格式
+          example: "csv"
+        filename:
+          type: string
+          nullable: true
+          description: 自定义文件名（不含扩展名）
+          example: "公告查询结果_000001_20240101至20241231"
+
+    DataSourceInfo:
+      type: object
+      required:
+        - id
+        - name
+        - enabled
+      properties:
+        id:
+          type: string
+          description: 数据源唯一标识
+          example: "refinancing"
+        name:
+          type: string
+          description: 数据源显示名称
+          example: "再融资/重大资产重组/转板PDF公告"
+        enabled:
+          type: boolean
+          description: 是否启用
+          example: true
+
+    ErrorResponse:
+      type: object
+      required:
+        - code
+        - message
+      properties:
+        code:
+          type: integer
+          description: HTTP 状态码
+          example: 400
+        message:
+          type: string
+          description: 错误简要描述
+          example: "请求参数错误"
+        detail:
+          type: string
+          nullable: true
+          description: 详细错误信息
+          example: "股票代码格式无效: 00001（必须为6位数字）"
+
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: |
+        API密钥认证（可选，根据部署环境配置）。
+        
+        **MVP阶段**: 无需认证
+        **生产环境**: 建议添加认证以限制访问
+
+security: []  # MVP阶段无认证要求

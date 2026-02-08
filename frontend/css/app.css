@@ -1,0 +1,49 @@
+/* PDF公告查询系统 - 自定义样式 */
+
+/* Loading spinner container */
+#loading {
+    padding: 2rem 0;
+}
+
+/* Result table links */
+.table a {
+    text-decoration: none;
+}
+
+.table a:hover {
+    text-decoration: underline;
+}
+
+/* Alert container */
+#alert-container .alert {
+    margin-bottom: 1rem;
+}
+
+/* Announcement type badges */
+.badge-type {
+    font-size: 0.75rem;
+    padding: 0.3em 0.6em;
+}
+
+/* Card header */
+.card-header h5 {
+    font-weight: 600;
+}
+
+/* Query form styling */
+#query-form .form-label {
+    font-weight: 500;
+    font-size: 0.9rem;
+}
+
+/* Table hover effect */
+.table-hover tbody tr:hover {
+    background-color: rgba(13, 110, 253, 0.05);
+}
+
+/* Responsive adjustments */
+@media (max-width: 768px) {
+    .col-md-1 {
+        margin-top: 0.5rem;
+    }
+}
